@@ -23,10 +23,14 @@ var scoreList = {
 };
 const SCORE_LIST_TEMPLATE = structuredClone(scoreList);
 
+function construct_basic_action(text) {
+  return [[text]]
+}
+
 const ACTION_FORMATTING = {
   "Example": {
-    "+": [["Added {0} Example"]],
-    "-": [["Subtracted {0} Example"]],
+    "+": [['Added {0} Example'], [' (T)', 'color: green; font-weight: bold']],
+    "-": [['Subtracted {0} Example'], [' (T)', 'color: green; font-weight: bold']],
   },
   "Example_Auto": {
     "+": [['Added {0} Example'], [' (A)', 'color: orange; font-weight: bold']],
@@ -76,7 +80,7 @@ function set(scoreListID, value) {
 function recalculateScoreList() {
   scoreList = structuredClone(SCORE_LIST_TEMPLATE);
 
-  for (let i = 0; i++; i < actionList.length) {
+  for (let i = 0; i < actionList.length; i++) {
     processAction(actionList[i]);
   }
 
@@ -122,6 +126,24 @@ function processAction(actionData) {
 // Undo the last action. Also allows you to undo actions from a long time ago and recalculate score list with that in mind
 // todo make this smarter (make everything not just Set actions use oldValue (actiondata[3]) or just get rid of it)
 
+function reverseAction(actionData) {
+  let operation = actionData[1];
+
+  if (operation != "Set") {
+    actionData[2] *= -1;
+    processAction(actionData);
+  } else {
+    if (position === actionList.length - 1 || position === null) { // if removing from the end of the action list
+      let oldData = actionData[3];
+      let scoreListID = actionData[0];
+
+      scoreList[scoreListID] = oldData;
+    } else {
+      recalculateScoreList();
+    }
+  }
+}
+
 function undoAction(position) {
   if (actionList.length === 0) {
     return false
@@ -139,21 +161,24 @@ function undoAction(position) {
     actionData = actionList.pop();
   }
 
-  let operation = actionData[1];
+  reverseAction(actionData);
 
-  if (operation != "Set") {
-    actionData[2] *= -1;
-    processAction(actionData);
-  } else {
-    if (position === actionList.length - 1 || position === null) { // if removing from the end of the action list
-      let oldData = actionData[3];
-      let scoreListID = actionData[0];
+  reprocessTerminal();
+}
 
-      scoreList[scoreListID] = oldData;
-    } else {
-      recalculateScoreList();
+function undoSelectedActions() { // this is horrible, and Actions have so much data attached to them they should
+  // probably just be objects at this point. I don't want to do that right now though : (
+  for (let i = 0; i < actionList.length; i++) {
+    let action = actionList[i];
+
+    if (action[5] === true) {
+      reverseAction(action);
+      actionList[i] = null;
     }
   }
+
+  actionList = actionList.filter(item => item != null);
+  console.log(actionList);
 
   reprocessTerminal();
 }
@@ -186,15 +211,15 @@ function addActionToTerminal(action) {
           segment[0] = formattedString;
         }
 
-        createTerminalLine(text);
+        createTerminalLine(text, action);
       } else {
-        createTerminalLine(concatenateActionDefaultLine(action, terminalText));
+        createTerminalLine(concatenateActionDefaultLine(action), action);
       }
     } else {
-      createTerminalLine(concatenateActionDefaultLine(action, terminalText));
+      createTerminalLine(concatenateActionDefaultLine(action), action);
     }
   } else {
-    createTerminalLine([["Set " + modifiedEntry + " to " + newValue + "\n" + terminalText]])
+    createTerminalLine([["Set " + modifiedEntry + " to " + newValue + "\n"]], action)
   }
 }
 
@@ -203,28 +228,82 @@ function reprocessTerminal() {
   clearTerminal();
 
   for (let i = 0; i < actionList.length; i++) {
-    console.log(actionList[i], i, terminalText);
     addActionToTerminal(actionList[i]);
   }
 }
 
-function createTerminalLine(text) {
+function createTerminalLine(text, action) {
   let terminal = document.getElementById(TERMINAL_ELEMENT_NAME);
   let newLine = document.createElement('div');
+  newLine.style.userSelect = 'none';
+  newLine.style.width = '100%'
 
   for (let segment of text) {
     let newSegment = document.createElement('span');
     newSegment.textContent = segment[0];
 
     if (segment.length > 1) {
-      newSegment.style = segment[1];
+      newSegment.style = segment[1]
     }
+
+    newSegment.style.userSelect = 'none';
 
     newLine.appendChild(newSegment);
   }
 
+  let changed = false;
+  let selected = false;
+  let mouse_moved = false
+
+  newLine.addEventListener("pointermove", (event) => {
+    if (changed || event.pressure == 0) {
+      return;
+    }
+
+    mouse_moved = true;
+
+    if (!selected) {
+      newLine.style.backgroundColor = "DarkSeaGreen";
+      changed = true
+    } else {
+      newLine.style.backgroundColor = "";
+      changed = true
+    }
+
+    selected = !selected
+    action[5] = selected
+  });
+
+  newLine.addEventListener("pointerdown", (event) => {
+    if (changed) {
+      return;
+    }
+
+    if (!selected) {
+      newLine.style.backgroundColor = "DarkSeaGreen";
+      changed = true;
+    } else {
+      newLine.style.backgroundColor = "";
+      changed = true;
+    }
+
+    selected = !selected
+    action[5] = selected
+  });
+
+  newLine.addEventListener("pointerup", (event) => {
+    changed = false;
+    mouse_moved = false;
+  });
+
+  newLine.addEventListener("pointerleave", (event) => {
+    changed = false;
+  });
+
   terminal.appendChild(newLine);
 }
+
+
 
 function clearTerminal() {
   let terminal = document.getElementById(TERMINAL_ELEMENT_NAME);

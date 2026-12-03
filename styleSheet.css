@@ -141,6 +141,8 @@ body::-webkit-scrollbar {
   align-items: flex-start;
   gap: 0px;
   overflow-y: auto;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .score {
