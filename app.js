@@ -183,6 +183,16 @@ function undoSelectedActions() { // this is horrible, and Actions have so much d
   reprocessTerminal();
 }
 
+function clearSelection() {
+  for (let i = 0; i < actionList.length; i++) {
+    let action = actionList[i];
+
+    if (action[5] === true) {
+      action[5] = false;
+    }
+  }
+}
+
 // If an action has no formatting, just give it a default line
 function concatenateActionDefaultLine(action) {
   if (action[1] == "+") {
@@ -309,9 +319,8 @@ function clearTerminal() {
   let terminal = document.getElementById(TERMINAL_ELEMENT_NAME);
 
   terminal.replaceChildren();
+  clearSelection();
 }
-
-
 
 // Todo : Make the website work :D this will Surely be Fun and Epic
 // most code after this point has not been significantly changed from the original app
