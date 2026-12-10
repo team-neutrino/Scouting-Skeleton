@@ -23,14 +23,18 @@ var scoreList = {
 };
 const SCORE_LIST_TEMPLATE = structuredClone(scoreList);
 
+function construct_basic_action(text) {
+  return [[text]]
+}
+
 const ACTION_FORMATTING = {
   "Example": {
-    "+": "Added {0} Example",
-    "-": "Subtracted {0} Example",
+    "+": [['Added {0} Example'], [' (T)', 'color: green; font-weight: bold']],
+    "-": [['Subtracted {0} Example'], [' (T)', 'color: green; font-weight: bold']],
   },
   "Example_Auto": {
-    "+": "Added {0} Example (A)",
-    "-": "Subtracted {0} Example (A)",
+    "+": [['Added {0} Example'], [' (A)', 'color: orange; font-weight: bold']],
+    "-": [['Subtracted {0} Example'], [' (A)', 'color: orange; font-weight: bold']],
   },
 }
 
@@ -76,7 +80,7 @@ function set(scoreListID, value) {
 function recalculateScoreList() {
   scoreList = structuredClone(SCORE_LIST_TEMPLATE);
 
-  for (let i = 0; i++; i < actionList.length) {
+  for (let i = 0; i < actionList.length; i++) {
     processAction(actionList[i]);
   }
 
@@ -122,6 +126,24 @@ function processAction(actionData) {
 // Undo the last action. Also allows you to undo actions from a long time ago and recalculate score list with that in mind
 // todo make this smarter (make everything not just Set actions use oldValue (actiondata[3]) or just get rid of it)
 
+function reverseAction(actionData) {
+  let operation = actionData[1];
+
+  if (operation != "Set") {
+    actionData[2] *= -1;
+    processAction(actionData);
+  } else {
+    if (position === actionList.length - 1 || position === null) { // if removing from the end of the action list
+      let oldData = actionData[3];
+      let scoreListID = actionData[0];
+
+      scoreList[scoreListID] = oldData;
+    } else {
+      recalculateScoreList();
+    }
+  }
+}
+
 function undoAction(position) {
   if (actionList.length === 0) {
     return false
@@ -139,45 +161,52 @@ function undoAction(position) {
     actionData = actionList.pop();
   }
 
-  let operation = actionData[1];
-
-  if (operation != "Set") {
-    actionData[2] *= -1;
-    processAction(actionData);
-  } else {
-    if (position === actionList.length - 1 || position === null) { // if removing from the end of the action list
-      let oldData = actionData[3];
-      let scoreListID = actionData[0];
-
-      scoreList[scoreListID] = oldData;
-    } else {
-      recalculateScoreList();
-    }
-  }
+  reverseAction(actionData);
 
   reprocessTerminal();
 }
 
-// If an action has no formatting, just give it a default line
-function concatenateActionDefaultLine(action, terminalText) {
-  if (action[1] == "+") {
-    terminalText = "Added " + action[2] + " to " + action[0] + "\n" + terminalText
-  } else {
-    terminalText = "Subtracted " + action[2] + " from " + action[0] + "\n" + terminalText
+function undoSelectedActions() { // this is horrible, and Actions have so much data attached to them they should
+  // probably just be objects at this point. I don't want to do that right now though : (
+  for (let i = 0; i < actionList.length; i++) {
+    let action = actionList[i];
+
+    if (action[5] === true) {
+      reverseAction(action);
+      actionList[i] = null;
+    }
   }
 
-  return terminalText
+  actionList = actionList.filter(item => item != null);
+  console.log(actionList);
+
+  reprocessTerminal();
+}
+
+function clearSelection() {
+  for (let i = 0; i < actionList.length; i++) {
+    let action = actionList[i];
+
+    if (action[5] === true) {
+      action[5] = false;
+    }
+  }
+}
+
+// If an action has no formatting, just give it a default line
+function concatenateActionDefaultLine(action) {
+  if (action[1] == "+") {
+    return [["Added " + action[2] + " to " + action[0]]]
+  } else {
+    return [["Subtracted " + action[2] + " from " + action[0]]]
+  }
 }
 
 /* 
 Take an action and add it to the terminal, assuming the rest of the terminal is still good.
 The latter two parameters are mainly for reprocessTerminal() below.
 */
-function addActionToTerminal(action, doNotUpdateUIElement, terminalText) {
-  if (!terminalText && terminalText != "") { // CURSE YOUUUUU
-    terminalText = document.getElementById(TERMINAL_ELEMENT_NAME).value;
-  }
-
+function addActionToTerminal(action) {
   let modifiedEntry = action[0];
   let operation = action[1];
   let newValue = action[2];
@@ -185,42 +214,112 @@ function addActionToTerminal(action, doNotUpdateUIElement, terminalText) {
   if (operation != "Set") {
     if (modifiedEntry in ACTION_FORMATTING) {
       if (operation in ACTION_FORMATTING[modifiedEntry]) {
-        let text = ACTION_FORMATTING[modifiedEntry][operation]
+        let text = ACTION_FORMATTING[modifiedEntry][operation].slice();
 
-        text = formatString(text, newValue)
-        terminalText = text + "\n" + terminalText
+        for (let segment of text) {
+          let formattedString = formatString(segment[0], newValue);
+          segment[0] = formattedString;
+        }
+
+        createTerminalLine(text, action);
       } else {
-        terminalText = concatenateActionDefaultLine(action, terminalText);
+        createTerminalLine(concatenateActionDefaultLine(action), action);
       }
     } else {
-      terminalText = concatenateActionDefaultLine(action, terminalText);
+      createTerminalLine(concatenateActionDefaultLine(action), action);
     }
   } else {
-    terminalText = "Set " + modifiedEntry + " to " + newValue + "\n" + terminalText
+    createTerminalLine([["Set " + modifiedEntry + " to " + newValue + "\n"]], action)
   }
-
-  if (doNotUpdateUIElement) {
-    return terminalText;
-  }
-
-  document.getElementById(TERMINAL_ELEMENT_NAME).value = terminalText
 }
 
 // Erase the terminal and reconstruct the terminal from the whole action list in case something went wrong.
 function reprocessTerminal() {
-  let terminalText = "";
-
-  if (actionList.length === 0) {
-    document.getElementById(TERMINAL_ELEMENT_NAME).value = terminalText;
-    return terminalText;
-  }
+  clearTerminal();
 
   for (let i = 0; i < actionList.length; i++) {
-    console.log(actionList[i], i, terminalText);
-    terminalText = addActionToTerminal(actionList[i], true, terminalText);
+    addActionToTerminal(actionList[i]);
+  }
+}
+
+function createTerminalLine(text, action) {
+  let terminal = document.getElementById(TERMINAL_ELEMENT_NAME);
+  let newLine = document.createElement('div');
+  newLine.style.userSelect = 'none';
+  newLine.style.width = '100%'
+
+  for (let segment of text) {
+    let newSegment = document.createElement('span');
+    newSegment.textContent = segment[0];
+
+    if (segment.length > 1) {
+      newSegment.style = segment[1]
+    }
+
+    newSegment.style.userSelect = 'none';
+
+    newLine.appendChild(newSegment);
   }
 
-  document.getElementById(TERMINAL_ELEMENT_NAME).value = terminalText;
+  let changed = false;
+  let selected = false;
+  let mouse_moved = false
+
+  newLine.addEventListener("pointermove", (event) => {
+    if (changed || event.pressure == 0) {
+      return;
+    }
+
+    mouse_moved = true;
+
+    if (!selected) {
+      newLine.style.backgroundColor = "DarkSeaGreen";
+      changed = true
+    } else {
+      newLine.style.backgroundColor = "";
+      changed = true
+    }
+
+    selected = !selected
+    action[5] = selected
+  });
+
+  newLine.addEventListener("pointerdown", (event) => {
+    if (changed) {
+      return;
+    }
+
+    if (!selected) {
+      newLine.style.backgroundColor = "DarkSeaGreen";
+      changed = true;
+    } else {
+      newLine.style.backgroundColor = "";
+      changed = true;
+    }
+
+    selected = !selected
+    action[5] = selected
+  });
+
+  newLine.addEventListener("pointerup", (event) => {
+    changed = false;
+    mouse_moved = false;
+  });
+
+  newLine.addEventListener("pointerleave", (event) => {
+    changed = false;
+  });
+
+  terminal.appendChild(newLine);
+}
+
+
+
+function clearTerminal() {
+  let terminal = document.getElementById(TERMINAL_ELEMENT_NAME);
+
+  terminal.replaceChildren();
+  clearSelection();
 }
 
 // Todo : Make the website work :D this will Surely be Fun and Epic
