@@ -12,9 +12,22 @@
   -- or for *any* entry, but most likely things like an endgame climb, there is also the "Set" operation,
   which 'sets' the new value of the entry to a certain value (doesn't have to be a number), in which case the
   data should look like:
-  [scoreListID, "Set", newValue, oldValue]
+  Add/Subtract object:
+  {
+    ScoreListID = value,
+    Operation = value,
+    Value = value,
+    Selected = boolean,
+  }
 
-  [scoreListID, "+", newValue]
+  Set object:
+  {
+    ScoreListID = value,
+    Operation = value,
+    OldValue = value,
+    Value = value,
+    Selected = boolean
+  }
 */
 
 var scoreList = {
@@ -60,7 +73,13 @@ function formatString(template, ...args) {
 
 // Completes a numeric action (add or subtract from an entry in the score list)
 function numericAction(scoreListID, operation, value) {
-  let actionData = [scoreListID, operation, value];
+  // let actionData = [scoreListID, operation, value];
+  let actionData = {
+    "ScoreListID": scoreListID,
+    "Operation": operation,
+    "Value": value,
+    "Selected": false,
+  };
 
   actionList.push(actionData);
   processAction(actionData);
@@ -69,7 +88,13 @@ function numericAction(scoreListID, operation, value) {
 
 // Completes a numeric action (add or subtract from an entry in the score list)
 function set(scoreListID, value) {
-  let actionData = [scoreListID, "Set", value, scoreList[scoreListID]];
+  // let actionData = [scoreListID, "Set", value, scoreList[scoreListID]];
+  let actionData = {
+    "ScoreListID": scoreListID,
+    "Operation": "Set",
+    "OldValue": scoreList[scoreListID],
+    "Value": value,
+  }
 
   actionList.push(actionData);
   processAction(actionData);
@@ -104,9 +129,9 @@ function updateScoreElement() {
 }
 
 function processAction(actionData) {
-  let scoreListID = actionData[0];
-  let operation = actionData[1];
-  let newVal = actionData[2];
+  let scoreListID = actionData.ScoreListID;
+  let operation = actionData.Operation;
+  let newVal = actionData.Value;
 
   if (operation != "Set") {
     if (operation === "+") {
@@ -127,15 +152,15 @@ function processAction(actionData) {
 // todo make this smarter (make everything not just Set actions use oldValue (actiondata[3]) or just get rid of it)
 
 function reverseAction(actionData) {
-  let operation = actionData[1];
+  let operation = actionData.Operation;
 
   if (operation != "Set") {
-    actionData[2] *= -1;
+    actionData.Value *= -1;
     processAction(actionData);
   } else {
     if (position === actionList.length - 1 || position === null) { // if removing from the end of the action list
-      let oldData = actionData[3];
-      let scoreListID = actionData[0];
+      let oldData = actionData.OldValue;
+      let scoreListID = actionData.ScoreListID;
 
       scoreList[scoreListID] = oldData;
     } else {
@@ -171,7 +196,7 @@ function undoSelectedActions() { // this is horrible, and Actions have so much d
   for (let i = 0; i < actionList.length; i++) {
     let action = actionList[i];
 
-    if (action[5] === true) {
+    if (action.Selected === true) {
       reverseAction(action);
       actionList[i] = null;
     }
@@ -187,8 +212,8 @@ function clearSelection() {
   for (let i = 0; i < actionList.length; i++) {
     let action = actionList[i];
 
-    if (action[5] === true) {
-      action[5] = false;
+    if (action.Selected === true) {
+      action.Selected = false;
     }
   }
 }
@@ -196,9 +221,9 @@ function clearSelection() {
 // If an action has no formatting, just give it a default line
 function concatenateActionDefaultLine(action) {
   if (action[1] == "+") {
-    return [["Added " + action[2] + " to " + action[0]]]
+    return [["Added " + action.Value + " to " + action.ScoreListID]]
   } else {
-    return [["Subtracted " + action[2] + " from " + action[0]]]
+    return [["Subtracted " + action.Value + " from " + action.ScoreListID]]
   }
 }
 
@@ -207,9 +232,9 @@ Take an action and add it to the terminal, assuming the rest of the terminal is 
 The latter two parameters are mainly for reprocessTerminal() below.
 */
 function addActionToTerminal(action) {
-  let modifiedEntry = action[0];
-  let operation = action[1];
-  let newValue = action[2];
+  let modifiedEntry = action.ScoreListID;
+  let operation = action.Operation;
+  let newValue = action.Value;
 
   if (operation != "Set") {
     if (modifiedEntry in ACTION_FORMATTING) {
@@ -281,7 +306,7 @@ function createTerminalLine(text, action) {
     }
 
     selected = !selected
-    action[5] = selected
+    action.Selected = selected
   });
 
   newLine.addEventListener("pointerdown", (event) => {
@@ -298,7 +323,7 @@ function createTerminalLine(text, action) {
     }
 
     selected = !selected
-    action[5] = selected
+    action.Selected = selected
   });
 
   newLine.addEventListener("pointerup", (event) => {
