@@ -49,10 +49,14 @@
             scoreList = JSON.parse(unparsedScoreList);
             extraData = JSON.parse(unparsedExtradata);
 
-            var compressedList = []
+            var compressedList = [];
+            const COMPRESSED_LIST_ORDER = [
+                "Example",
+                "Example_Auto"
+            ];
 
-            for (const [key, value] of Object.entries(scoreList)) {
-                compressedList.push(value)
+            for (key of COMPRESSED_LIST_ORDER) {
+                compressedList.push(scoreList[key])
             }
 
             document.getElementById('teamNumberBox').value = extraData[0];

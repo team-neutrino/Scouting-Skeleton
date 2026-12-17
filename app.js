@@ -34,6 +34,7 @@ var scoreList = {
   "Example": 0,
   "Example_Auto": 0
 };
+
 const SCORE_LIST_TEMPLATE = structuredClone(scoreList);
 
 function construct_basic_action(text) {
