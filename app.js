@@ -1,65 +1,364 @@
-const pointList = [1,4,3]
+/*
+  -- The score list is basically a tally of everything the robot has done inside of the match.
 
-let extraData = []; //['teamNum', 'matchNum', 'scout', 'comment', 'alliance pick']
-var matchNumber = []; //Match Number
-var teamNumber = []; //Team Number
-var actionList = [""]; //This is the list that populates the log with human friendly text.
-var compressedList = []; //This is the list that collects all the IDs for the QR Code.
-var comments = ""; //Comments Box
-var blue1 = [1,2];
-var blue2 = [3,4];
-var blue3 = [5,6];
-var red1 = [7,8];
-var red2 = [9,10];
-var red3 = [11,12];
-var ipadID = localStorage.getItem("iPadId");
-var incmatchnumber = "1";
-var matchnum = 1;
-var team = "";
-var match = "";
-var savescout = sessionStorage.getItem("scoutInitials");
-var score = 0;
+  -- The score list should be able to be computed based on the action list, but for performance reasons
+  nine times out of ten it'll be a better idea to *not* do that.
 
+  -- Actions are how the app interacts with the score list -- basically, an action can do three things:
 
-/* Function List
---- Direct Button Functions ---
-addAction: Called everytime a button is pushed.
-Undo: Pops items off of all the lists.
---- Indirect Functions ---
-init: Initialize everything
-updateLog: Updates the human list of actions done.
-updateAvail: This was created to enable/disable (validation) scoring buttons based on how many game pieces the robot has.
+  -- For NUMERIC entries only: add (+) or subtract (-) a certain amount, in which case the Action data should be
+  [scoreListID, operation, value]
+
+  -- or for *any* entry, but most likely things like an endgame climb, there is also the "Set" operation,
+  which 'sets' the new value of the entry to a certain value (doesn't have to be a number), in which case the
+  data should look like:
+  Add/Subtract object:
+  {
+    ScoreListID = value,
+    Operation = value,
+    Value = value,
+    Selected = boolean,
+  }
+
+  Set object:
+  {
+    ScoreListID = value,
+    Operation = value,
+    OldValue = value,
+    Value = value,
+    Selected = boolean
+  }
 */
 
-function addAction(action, number) { //Used for buttons that have a data validation script
-  actionList.push(action); //Add it to the actionList (what the scouter sees on the app)
-  compressedList.push(number); //Add it to the compressedList (QR Code)//
-  updateLog(); //Update what the scouter sees on the app (actionList)
-  saveData();
-  console.log(compressedList);
-  updateScore();
+var scoreList = {
+  "Example": 0,
+  "Example_Auto": 0
+};
+
+const SCORE_LIST_TEMPLATE = structuredClone(scoreList);
+
+function construct_basic_action(text) {
+  return [[text]]
 }
 
-function updateScore() {
-  var currentScore = 0
-  for(i = 0; i < compressedList.length; i++){
-    currentScore += pointList[compressedList[i]]
+const ACTION_FORMATTING = {
+  "Example": {
+    "+": [['Added {0} Example'], [' (T)', 'color: green; font-weight: bold']],
+    "-": [['Subtracted {0} Example'], [' (T)', 'color: green; font-weight: bold']],
+  },
+  "Example_Auto": {
+    "+": [['Added {0} Example'], [' (A)', 'color: orange; font-weight: bold']],
+    "-": [['Subtracted {0} Example'], [' (A)', 'color: orange; font-weight: bold']],
+  },
+}
+
+const SCORE_WEIGHT = { // how much score is assigned to each entry in scoreList
+  "Example": 1,
+  "Example_Auto": 1,
+}
+
+const TERMINAL_ELEMENT_NAME = "teamLog1"
+const SCORE_ELEMENT_NAME = "teamLog2"
+
+var actionList = [];
+
+var extraData = []; //['teamNum', 'matchNum', 'scout', 'comment', 'alliance pick']
+
+// javascript doesn't have a string.format and I realized that a little too late
+
+function formatString(template, ...args) {
+  return template.replace(/{(\d+)}/g, (match, number) => {
+    return typeof args[number] !== 'undefined' ? args[number] : match;
+  });
+}
+
+// Completes a numeric action (add or subtract from an entry in the score list)
+function numericAction(scoreListID, operation, value) {
+  // let actionData = [scoreListID, operation, value];
+  let actionData = {
+    "ScoreListID": scoreListID,
+    "Operation": operation,
+    "Value": value,
+    "Selected": false,
+  };
+
+  actionList.push(actionData);
+  processAction(actionData);
+  addActionToTerminal(actionData);
+}
+
+// Completes a numeric action (add or subtract from an entry in the score list)
+function set(scoreListID, value) {
+  // let actionData = [scoreListID, "Set", value, scoreList[scoreListID]];
+  let actionData = {
+    "ScoreListID": scoreListID,
+    "Operation": "Set",
+    "OldValue": scoreList[scoreListID],
+    "Value": value,
   }
-  score = currentScore;
-  document.getElementById("teamLog2").value = score;
+
+  actionList.push(actionData);
+  processAction(actionData);
+  addActionToTerminal(actionData);
 }
 
-function alliancePick(alliance) {
-  extraData[4] = alliance;
-  console.log(extraData);
+// Recalculates the entire score list in case something went wrong or we undoed an action from a long time ago.
+function recalculateScoreList() {
+  scoreList = structuredClone(SCORE_LIST_TEMPLATE);
+
+  for (let i = 0; i < actionList.length; i++) {
+    processAction(actionList[i]);
+  }
+
+  updateScoreElement();
 }
+
+function calculateScore() {
+  let localScore = 0;
+
+  for (const [key, value] of Object.entries(scoreList)) {
+    if (key in SCORE_WEIGHT) {
+      localScore += value * SCORE_WEIGHT[key];
+    }
+  }
+
+  return localScore;
+}
+
+function updateScoreElement() {
+  document.getElementById("teamLog2").value = calculateScore();
+}
+
+function processAction(actionData) {
+  let scoreListID = actionData.ScoreListID;
+  let operation = actionData.Operation;
+  let newVal = actionData.Value;
+
+  if (operation != "Set") {
+    if (operation === "+") {
+      scoreList[scoreListID] += newVal;
+    } else if (operation === "-") {
+      scoreList[scoreListID] += newVal;
+    } else {
+      console.log("Invalid action: ", scoreListID, operation, newVal);
+    }
+  } else {
+    scoreList[scoreListID] = newVal;
+  }
+
+  updateScoreElement();
+}
+
+// Undo the last action. Also allows you to undo actions from a long time ago and recalculate score list with that in mind
+// todo make this smarter (make everything not just Set actions use oldValue (actiondata[3]) or just get rid of it)
+
+function reverseAction(actionData) {
+  let operation = actionData.Operation;
+
+  if (operation != "Set") {
+    actionData.Value *= -1;
+    processAction(actionData);
+  } else {
+    if (position === actionList.length - 1 || position === null) { // if removing from the end of the action list
+      let oldData = actionData.OldValue;
+      let scoreListID = actionData.ScoreListID;
+
+      scoreList[scoreListID] = oldData;
+    } else {
+      recalculateScoreList();
+    }
+  }
+}
+
+function undoAction(position) {
+  if (actionList.length === 0) {
+    return false
+  }
+
+
+  let actionData;
+
+  if (position) {
+    actionData = actionList[position]
+    actionList = actionList.splice(position, 1);
+
+    console.log(actionData, "TAKING FROM POSITION !!! " + position)
+  } else {
+    actionData = actionList.pop();
+  }
+
+  reverseAction(actionData);
+
+  reprocessTerminal();
+}
+
+function undoSelectedActions() { // this is horrible, and Actions have so much data attached to them they should
+  // probably just be objects at this point. I don't want to do that right now though : (
+  for (let i = 0; i < actionList.length; i++) {
+    let action = actionList[i];
+
+    if (action.Selected === true) {
+      reverseAction(action);
+      actionList[i] = null;
+    }
+  }
+
+  actionList = actionList.filter(item => item != null);
+  console.log(actionList);
+
+  reprocessTerminal();
+}
+
+function clearSelection() {
+  for (let i = 0; i < actionList.length; i++) {
+    let action = actionList[i];
+
+    if (action.Selected === true) {
+      action.Selected = false;
+    }
+  }
+}
+
+// If an action has no formatting, just give it a default line
+function concatenateActionDefaultLine(action) {
+  if (action[1] == "+") {
+    return [["Added " + action.Value + " to " + action.ScoreListID]]
+  } else {
+    return [["Subtracted " + action.Value + " from " + action.ScoreListID]]
+  }
+}
+
+/* 
+Take an action and add it to the terminal, assuming the rest of the terminal is still good.
+The latter two parameters are mainly for reprocessTerminal() below.
+*/
+function addActionToTerminal(action) {
+  let modifiedEntry = action.ScoreListID;
+  let operation = action.Operation;
+  let newValue = action.Value;
+
+  if (operation != "Set") {
+    if (modifiedEntry in ACTION_FORMATTING) {
+      if (operation in ACTION_FORMATTING[modifiedEntry]) {
+        let text = ACTION_FORMATTING[modifiedEntry][operation].slice();
+
+        for (let segment of text) {
+          let formattedString = formatString(segment[0], newValue);
+          segment[0] = formattedString;
+        }
+
+        createTerminalLine(text, action);
+      } else {
+        createTerminalLine(concatenateActionDefaultLine(action), action);
+      }
+    } else {
+      createTerminalLine(concatenateActionDefaultLine(action), action);
+    }
+  } else {
+    createTerminalLine([["Set " + modifiedEntry + " to " + newValue + "\n"]], action)
+  }
+}
+
+// Erase the terminal and reconstruct the terminal from the whole action list in case something went wrong.
+function reprocessTerminal() {
+  clearTerminal();
+
+  for (let i = 0; i < actionList.length; i++) {
+    addActionToTerminal(actionList[i]);
+  }
+}
+
+function createTerminalLine(text, action) {
+  let terminal = document.getElementById(TERMINAL_ELEMENT_NAME);
+  let newLine = document.createElement('div');
+  newLine.style.userSelect = 'none';
+  newLine.style.width = '100%'
+
+  for (let segment of text) {
+    let newSegment = document.createElement('span');
+    newSegment.textContent = segment[0];
+
+    if (segment.length > 1) {
+      newSegment.style = segment[1]
+    }
+
+    newSegment.style.userSelect = 'none';
+
+    newLine.appendChild(newSegment);
+  }
+
+  let changed = false;
+  let selected = false;
+  let mouse_moved = false
+
+  newLine.addEventListener("pointermove", (event) => {
+    if (changed || event.pressure == 0) {
+      return;
+    }
+
+    mouse_moved = true;
+
+    if (!selected) {
+      newLine.style.backgroundColor = "DarkSeaGreen";
+      changed = true
+    } else {
+      newLine.style.backgroundColor = "";
+      changed = true
+    }
+
+    selected = !selected
+    action.Selected = selected
+  });
+
+  newLine.addEventListener("pointerdown", (event) => {
+    if (changed) {
+      return;
+    }
+
+    if (!selected) {
+      newLine.style.backgroundColor = "DarkSeaGreen";
+      changed = true;
+    } else {
+      newLine.style.backgroundColor = "";
+      changed = true;
+    }
+
+    selected = !selected
+    action.Selected = selected
+  });
+
+  newLine.addEventListener("pointerup", (event) => {
+    changed = false;
+    mouse_moved = false;
+  });
+
+  newLine.addEventListener("pointerleave", (event) => {
+    changed = false;
+  });
+
+  terminal.appendChild(newLine);
+}
+
+
+
+function clearTerminal() {
+  let terminal = document.getElementById(TERMINAL_ELEMENT_NAME);
+
+  terminal.replaceChildren();
+  clearSelection();
+}
+
+// Todo : Make the website work :D this will Surely be Fun and Epic
+// most code after this point has not been significantly changed from the original app
 
 function GO(iPadID, matchsaver, scoutsaver) {
   getBoxData();
+
   var allClear = true;
   var team = document.getElementById("teamNum");
   var match = document.getElementById("matchNum");
   var scout = document.getElementById("scout");
+
   if (extraData[0] === "" || extraData[1] === "" || extraData[2] === "") {
     if (extraData[0] === "") {
       team.style.border = "5px solid red";
@@ -72,10 +371,12 @@ function GO(iPadID, matchsaver, scoutsaver) {
     }
     allClear = false;
   }
-  localStorage.setItem("iPadId", iPadID)
-  sessionStorage.setItem("scoutInitials", scoutsaver)
-  sessionStorage.setItem("matchNum", matchsaver)
-  actionList[0] = extraData[4];
+
+  localStorage.setItem("iPadId", iPadID);
+  sessionStorage.setItem("scoutInitials", scoutsaver);
+  sessionStorage.setItem("matchNum", matchsaver);
+
+  // actionList[0] = extraData[4];
   saveData();
   if (allClear) {
     window.location.href = "./" + "auton" + ".html";
@@ -90,38 +391,30 @@ function getBoxData() {
 }
 
 function saveData() {
+  sessionStorage.setItem("scoreList", JSON.stringify(scoreList));
   sessionStorage.setItem("actionList", JSON.stringify(actionList));
-  sessionStorage.setItem("compressedList", JSON.stringify(compressedList));
   sessionStorage.setItem("extraData", JSON.stringify(extraData));
-  sessionStorage.setItem("score", score.toString());
 }
 
 function getData() {
-  let unparsedActionList = sessionStorage.getItem("actionList");
-  let unparsedExtradata = sessionStorage.getItem("extraData");
-  let unparsedCompressedList = sessionStorage.getItem("compressedList");
-  score = parseInt(sessionStorage.getItem("score"), 10);
-  actionList = JSON.parse(unparsedActionList);
-  compressedList = JSON.parse(unparsedCompressedList);
-  extraData = JSON.parse(unparsedExtradata);
-  console.log(actionList);
-  console.log(compressedList);
-  console.log(extraData);
-  if (document.getElementById('teamLog1') !== null) {
-    updateLog();
-  }
-  if (document.getElementById('teamLog2') !== null) {
-    updateScore();
-  }
+  actionList = JSON.parse(sessionStorage.getItem("actionList"));
+  extraData = JSON.parse(sessionStorage.getItem("extraData"));
+  scoreList = JSON.parse(sessionStorage.getItem("scoreList"));
+
+  console.log(actionList, extraData, scoreList)
+
+  reprocessTerminal();
 }
 
 function loadPage() {
   getData();
   displayBoxData();
-  document.getElementById("teamLog2").value = score;
+  // document.getElementById("teamLog2").value = score;
 }
 
 function displayBoxData() {
+  console.log("EXTRA DATA IS   ", extraData, "!!!!!!!!")
+
   if (extraData[0] !== undefined) {
     document.getElementById('teamNumberBox').value = extraData[0];
   }
@@ -131,35 +424,13 @@ function displayBoxData() {
   if (extraData[3] !== undefined) {
     document.getElementById('coment').value = extraData[3];
   }
-}
 
-function updateLog() {
-  var logText = actionList.slice().reverse().join("\n");
-  document.getElementById("teamLog1").value = logText;
+  updateScoreElement();
 }
 
 function commentEdit(comment) {
   extraData[3] = comment;
   saveData();
-}
-function Undo() {
-  var lastAction = actionList.pop();
-
-  if (lastAction) {
-    document.getElementById('teamLog1').style.border = '3px solid red';
-    setTimeout(() => {
-      document.getElementById('teamLog1').style.border = '3px solid white';
-      document.getElementById('teamLog1').style.transition = 'border 1s ease-in-out';
-    }, 100);
-    setTimeout(() => {
-      document.getElementById('teamLog1').removeAttribute('style');
-    }, 1100);
-    compressedList.pop();
-    updateLog();
-    updateScore();
-  } else {
-    console.log("Nothing to undo");
-  }
 }
 
 function pullIPadID() {
@@ -176,7 +447,9 @@ function setTeam(matchnumb, ipadID) {
   if (sessionStorage.getItem('matchNumber') !== null) {
     matchnum = sessionStorage.getItem('matchNumber');
   }
+
   matchnum = parseInt(matchnumb);
+
   if (ipadID == 1) {
     document.getElementById("teamNum").value = blue1[matchnum - 1];
   }
@@ -197,53 +470,12 @@ function setTeam(matchnumb, ipadID) {
   }
 }
 
-let zoom = false;
-let regenOpen = false;
-let resetMenuVisible = false;
-
-function reset(action) {
-  let resetQr = document.getElementById('resetQr');
-  let qrHtml = '<div class="qr-holder" id="qrArea"  onclick="qrZoom()" style="opacity:0;transform:scale(1.1, 1.1) rotate(3deg)"> \n </div>';
-  let resetHTML = '<div class="reset-pop-up" id="resetPopUp" style="opacity:0;transform:scale(0.9, 0.9) rotate(-3deg)"> \n <div class="reset-pop-up-top"> \n <h2>Do You Really Want To Reset?</h2> \n </div> \n <div class="reset-pop-up-bottom"> \n <button class="reset-pop-up-button color1" onclick="toQuotes()" id="yesButton">Yes</button> \n<button class="reset-pop-up-button color2" onclick="reset(\'no\')" id="noButton">No</button> \n </div> \n </div>';
-  if (regenOpen) {
-    regenQR();
-  }
-  if (action == 'reset') {
-    resetMenuVisible = true;
-    let qrArea = document.getElementById('qrArea');
-    qrArea.style.transition = 'transform 0.4s ease-out, opacity 0.25s ease-out';
-    qrArea.style.opacity = 0;
-    qrArea.style.transform = 'scale(1.1, 1.1) rotate(3deg)';
-    setTimeout(() => {
-      resetQr.innerHTML = "";
-      resetQr.innerHTML = resetHTML;
-    }, 260);
-    setTimeout(() => {
-      document.getElementById("resetPopUp").style.removeProperty("opacity");
-      document.getElementById("resetPopUp").style.removeProperty("transform");
-    }, 300);
-  }
-  if (action == 'no') {
-    resetMenuVisible = false;
-    let resetPopUp = document.getElementById("resetPopUp");
-    resetPopUp.style.opacity = 0;
-    resetPopUp.style.transform = 'scale(0.9, 0.9) rotate(-3deg)';
-    setTimeout(() => {
-      resetQr.innerHTML = "";
-      resetQr.innerHTML = qrHtml;
-      initQRCode();
-    }, 260);
-    setTimeout(() => {
-      document.getElementById("qrArea").style.removeProperty("opacity");
-      document.getElementById("qrArea").style.removeProperty("transform");
-    }, 300);
-  }
-}
-
 function load(windowLocation) {
   saveData()
   window.location.href = `./${windowLocation}.html`;
 }
+
+var zoom = false;
 
 function qrZoom() {
   let qr = document.getElementById('qrArea');
@@ -283,11 +515,51 @@ function toQuotes() {
   setTimeout(() => {
     insertQuote.innerHTML += "<br><br><strong>" + author + "</strong>";
     insertQuote.innerHTML += "<button onclick='window.location.href = `./index.html`' class='continuieButton' id='contineButton'>Continue</button>";
-    var sums = Array(27).fill(0); //Compress List
-    for (const item of compressedList) {
-      sums[item]++;
+    var compressedList = Array()
+
+    for (const [key, value] of Object.entries(scoreList)) {
+      compressedList.push(value)
     }
-    localStorage.setItem("oldCompList" + extraData[1], sums);
-    localStorage.setItem("oldExtraData" + extraData[1], extraData);
   }, 20 * repeat);
+}
+
+var regenOpen = false;
+
+function reset(action) {
+  let resetQr = document.getElementById('resetQr');
+  let qrHtml = '<div class="qr-holder" id="qrArea"  onclick="qrZoom()" style="opacity:0;transform:scale(1.1, 1.1) rotate(3deg)"> \n </div>';
+  let resetHTML = '<div class="reset-pop-up" id="resetPopUp" style="opacity:0;transform:scale(0.9, 0.9) rotate(-3deg)"> \n <div class="reset-pop-up-top"> \n <h2>Do You Really Want To Reset?</h2> \n </div> \n <div class="reset-pop-up-bottom"> \n <button class="reset-pop-up-button color1" onclick="toQuotes()" id="yesButton">Yes</button> \n<button class="reset-pop-up-button color2" onclick="reset(\'no\')" id="noButton">No</button> \n </div> \n </div>';
+  if (regenOpen) {
+    regenQR();
+  }
+  if (action == 'reset') {
+    resetMenuVisible = true;
+    let qrArea = document.getElementById('qrArea');
+    qrArea.style.transition = 'transform 0.4s ease-out, opacity 0.25s ease-out';
+    qrArea.style.opacity = 0;
+    qrArea.style.transform = 'scale(1.1, 1.1) rotate(3deg)';
+    setTimeout(() => {
+      resetQr.innerHTML = "";
+      resetQr.innerHTML = resetHTML;
+    }, 260);
+    setTimeout(() => {
+      document.getElementById("resetPopUp").style.removeProperty("opacity");
+      document.getElementById("resetPopUp").style.removeProperty("transform");
+    }, 300);
+  }
+  if (action == 'no') {
+    resetMenuVisible = false;
+    let resetPopUp = document.getElementById("resetPopUp");
+    resetPopUp.style.opacity = 0;
+    resetPopUp.style.transform = 'scale(0.9, 0.9) rotate(-3deg)';
+    setTimeout(() => {
+      resetQr.innerHTML = "";
+      resetQr.innerHTML = qrHtml;
+      initQRCode();
+    }, 260);
+    setTimeout(() => {
+      document.getElementById("qrArea").style.removeProperty("opacity");
+      document.getElementById("qrArea").style.removeProperty("transform");
+    }, 300);
+  }
 }

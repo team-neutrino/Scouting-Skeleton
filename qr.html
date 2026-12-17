@@ -1,146 +1,197 @@
 <!DOCTYPE html>
 <html>
-    <head>
-        <meta charset="UTF-8">
-        <title>Qr</title>
-        <link rel="stylesheet" href="qr.css">
-        <link rel="stylesheet" href="styleSheet.css">
-        <link rel="preconnect" href="https://fonts.googleapis.com">
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-        <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined"
+
+<head>
+    <meta charset="UTF-8">
+    <title>Qr</title>
+    <link rel="stylesheet" href="qr.css">
+    <link rel="stylesheet" href="styleSheet.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" rel="stylesheet">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Bubblegum+Sans&family=Coustard:wght@400;900&family=Playpen+Sans:wght@100..800&family=Seaweed+Script&display=swap"
         rel="stylesheet">
-        <link href="https://fonts.googleapis.com/css2?family=Bubblegum+Sans&family=Coustard:wght@400;900&family=Playpen+Sans:wght@100..800&family=Seaweed+Script&display=swap" rel="stylesheet">
-        <script src="./app.js" defer></script>
-        <script src="./qrCode.js" defer></script>
-        <script src="./quote.js" defer></script>
-        <script> 
+    <script src="./app.js" defer></script>
+    <script src="./qrCode.js" defer></script>
+    <script src="./quote.js" defer></script>
+    <script>
         let lastSelect = "m2";
         function initQRCode() {
-        let height = document.body.clientHeight;
-        let width = document.body.clientWidth;
-        let qrSize = 200;
-        if(height <= width) {
-            qrSize = height/2;
-        }
-        if(width < height) {
-            qrSize = width/2;
-        }
-        qrcode = new QRCode(document.getElementById("qrArea"), {
-            text: "",
-            width: qrSize,
-            height: qrSize,
-            colorDark: "black",
-            colorLight: "white",
-            correctLevel: QRCode.CorrectLevel.M,
-        });
-        document.getElementById('qrArea').style.width = qrSize + "px";
-        let unparsedActionList = sessionStorage.getItem("actionList");
-        let unparsedExtradata = sessionStorage.getItem("extraData");
-        let unparsedCompressedList = sessionStorage.getItem("compressedList");
-        actionList = JSON.parse(unparsedActionList);
-        compressedList = JSON.parse(unparsedCompressedList);
-        extraData = JSON.parse(unparsedExtradata);
-        var sums = Array(27).fill(0); //Compress List Length
-        for (const item of compressedList) {
-            sums[item]++;
+            let height = document.body.clientHeight;
+            let width = document.body.clientWidth;
+            let qrSize = 200;
+
+            if (height <= width) {
+                qrSize = height / 2;
+            }
+
+            if (width < height) {
+                qrSize = width / 2;
+            }
+
+            qrcode = new QRCode(document.getElementById("qrArea"), {
+                text: "",
+                width: qrSize,
+                height: qrSize,
+                colorDark: "black",
+                colorLight: "white",
+                correctLevel: QRCode.CorrectLevel.M,
+            });
+
+            document.getElementById('qrArea').style.width = qrSize + "px";
+
+            let unparsedActionList = sessionStorage.getItem("actionList");
+            let unparsedExtradata = sessionStorage.getItem("extraData");
+            let unparsedScoreList = sessionStorage.getItem("scoreList");
+
+            actionList = JSON.parse(unparsedActionList);
+            scoreList = JSON.parse(unparsedScoreList);
+            extraData = JSON.parse(unparsedExtradata);
+
+            var compressedList = [];
+            const COMPRESSED_LIST_ORDER = [
+                "Example",
+                "Example_Auto"
+            ];
+
+            for (key of COMPRESSED_LIST_ORDER) {
+                compressedList.push(scoreList[key])
+            }
+
+            document.getElementById('teamNumberBox').value = extraData[0];
+            document.getElementById('matchNumberBox').value = extraData[1];
+
+            qrcode.clear();
+            qrcode.makeCode(
+                extraData.join("\t") + "\t" +
+                compressedList.join(",")
+            );
+
+            let matchNumber = extraData[1];
+
+            localStorage.setItem("oldCompList" + matchNumber, JSON.stringify(compressedList));
+            localStorage.setItem("oldExtraData" + matchNumber, JSON.stringify(extraData));
+
+            sessionStorage.removeItem("overrideMatchNumber")
         }
 
-        document.getElementById('teamNumberBox').value = extraData[0];
-        document.getElementById('matchNumberBox').value = extraData[1];
-
-        qrcode.clear();
-        qrcode.makeCode(
-            extraData[0] +
-            "\t" +
-            extraData[1] +
-            "\t" +
-            extraData[2] +
-            "\t" +
-            extraData[3] +
-            "\t" +
-            extraData[4] +
-            "\t" +
-            extraData[5] +
-            "\t" +
-            extraData[6] +
-            "\t" +
-            extraData[7] +
-            "\t" +
-            extraData[8] +
-            "\t" +
-            sums.join(",")
-        );
-        }
-        
         document.addEventListener("DOMContentLoaded", function () {
-        let body = document.getElementById('body');
-        let fragment = document.createDocumentFragment(); // Batch append for performance
+            let body = document.getElementById('body');
+            let fragment = document.createDocumentFragment(); // Batch append for performance
         });
 
         function regenOldQR() {
-        const oldMatch = prompt("What Match?");
-        const oldCompList = localStorage.getItem("oldCompList" + oldMatch)
-        if(oldCompList === null) {
-            return;
-        }
-        let oldExtraData = localStorage.getItem("oldExtraData" + oldMatch).split(",");
-        qrcode.clear();
-        qrcode.makeCode(
-            oldExtraData[0] +
-            "\t" +
-            oldExtraData[1] +
-            "\t" +
-            oldExtraData[2] +
-            "\t" +
-            oldExtraData[3] +
-            "\t" +
-            oldExtraData[4] +
-            "\t" +
-            oldExtraData[5] +
-            "\t" +
-            oldExtraData[6] +
-            "\t" +
-            oldExtraData[7] +
-            "\t" +
-            oldExtraData[8] +
-            "\t" +
-            oldCompList
-        );
-        }
-        </script>
-        <style id="changeStyle"></style>
-    </head>
+            let savedMatchNumbers = localStorage.getItem("savedMatchNumbers");
+            let oldMatch;
+            if (!savedMatchNumbers) {
+                oldMatch = prompt("What Match?")
+            } else {
+                savedMatchNumbers = JSON.parse(savedMatchNumbers);
 
-    <body onload="initQRCode()" id="body">
-        <table>
-            <tr class="top" id="row1">
-                <th class="topSideBox">
-                    <input class="infoBox" type="text" name="teamBox" id="teamNumberBox" readonly />
-                </th>
-                <th colspan="1" class="header">Qr</th>
-                <th class="topSideBox">
-                    <input class="infoBox" type="text" name="matchBox" id="matchNumberBox" readonly />
-                </th>
-            </tr>
-            <tr id="row2">
-                <td></td>
-                <td class="qr-holder" id="resetQr">
-                    <div id="qrArea" onclick="qrZoom()" style="opacity: 1; transform: scale(1, 1)"></div>
-                </td>
-                <td></td>
-            </tr>
-            <tr class="footer" id="row3">
-                <td>
-                    <button class="backForth nextColor" id="next"
-                    onclick="load('endgame')">&larr;</button>
-                </td>
-                <td>
-                    <button onclick="regenOldQR()">Regen</button>
-                </td>
-                <td>
-                    <button onclick="reset('reset')">Reset</button>
-                </td>
-            </tr>
-        </table>
-    </body>
+                if (savedMatchNumbers.length > 0) {
+                    oldMatch = prompt("What Match? (Saved matches: " + savedMatchNumbers.join(", ") + ")");
+                } else {
+                    oldMatch = prompt("What Match?")
+                }
+            }
+            let oldCompList = localStorage.getItem("oldCompList" + oldMatch)
+
+            if (oldCompList === null) {
+                return;
+            }
+
+            let oldExtraData = localStorage.getItem("oldExtraData" + oldMatch);
+
+            if (oldExtraData === null) {
+                return
+            }
+
+            qrcode.clear();
+            qrcode.makeCode(
+                JSON.parse(oldExtraData).join("\t") + "\t" +
+                JSON.parse(oldCompList).join(",")
+            );
+
+            document.getElementById("saveMatch").innerHTML = "Unsave Regened Match";
+
+            sessionStorage.setItem("overrideMatchNumber", oldMatch)
+        }
+        function saveMatchNumber() {
+            let matchNumber = JSON.parse(sessionStorage.getItem("extraData"))[1];
+
+            if (sessionStorage.getItem("overrideMatchNumber")) {
+                matchNumber = sessionStorage.getItem("overrideMatchNumber")
+            }
+
+            let alreadySavedMatches = JSON.parse(localStorage.getItem("savedMatchNumbers"))
+
+            if (!alreadySavedMatches) {
+                alreadySavedMatches = []
+            }
+
+            console.log(alreadySavedMatches);
+            console.log(matchNumber);
+            console.log(matchNumber in alreadySavedMatches)
+
+            if (alreadySavedMatches.includes(matchNumber.toString())) {
+                alreadySavedMatches.splice(alreadySavedMatches.indexOf(matchNumber.toString()) - 1, 1);
+                document.getElementById("saveMatch").innerHTML = "Save Match #";
+                console.log("ya");
+            } else {
+                alreadySavedMatches.push(matchNumber);
+                document.getElementById("saveMatch").innerHTML = "Unsave Match #";
+                console.log("a");
+            }
+
+            localStorage.setItem("savedMatchNumbers", JSON.stringify(alreadySavedMatches));
+        }
+        function clearSavedMatches() {
+            var answer = prompt("Are you sure? Y/N");
+
+            if (answer) {
+                if (answer.toLowerCase() === "y") {
+                    localStorage.setItem("savedMatchNumbers", JSON.stringify([]))
+                    document.getElementById("saveMatch").innerHTML = "Save Match #";
+                }
+            }
+        }
+    </script>
+    <style id="changeStyle"></style>
+</head>
+
+<body onload="initQRCode()" id="body">
+    <table>
+        <tr class="top" id="row1">
+            <th class="topSideBox">
+                <input class="infoBox" type="text" name="teamBox" id="teamNumberBox" readonly />
+            </th>
+            <th colspan="1" class="header">Qr</th>
+            <th class="topSideBox">
+                <input class="infoBox" type="text" name="matchBox" id="matchNumberBox" readonly />
+            </th>
+        </tr>
+        <tr id="row2">
+            <td></td>
+            <td class="qr-holder" id="resetQr">
+                <div id="qrArea" onclick="qrZoom()" style="opacity: 1; transform: scale(1, 1)"></div>
+            </td>
+            <td></td>
+        </tr>
+        <tr class="footer" id="row3">
+            <td>
+                <button class="backForth nextColor" id="next" onclick="load('endgame')">&larr;</button>
+            </td>
+            <td>
+                <button onclick="regenOldQR()">Regen</button>
+                <button id="saveMatch" onclick="saveMatchNumber()">Save Match #</button>
+                <button id="saveMatch" onclick="clearSavedMatches()">Clear Saved Matches</button>
+            </td>
+            <td>
+                <button onclick="reset('reset')">Reset</button>
+            </td>
+        </tr>
+    </table>
+</body>
+
 </html>
